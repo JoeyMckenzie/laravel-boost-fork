@@ -18,6 +18,7 @@ use Laravel\Boost\Install\Cloud;
 use Laravel\Boost\Install\GuidelineComposer;
 use Laravel\Boost\Install\GuidelineConfig;
 use Laravel\Boost\Install\GuidelineWriter;
+use Laravel\Boost\Install\Mcp\McpConfigManagedExternallyException;
 use Laravel\Boost\Install\McpWriter;
 use Laravel\Boost\Install\Nightwatch;
 use Laravel\Boost\Install\Sail;
@@ -549,6 +550,7 @@ class InstallCommand extends Command
         }
 
         $failed = [];
+        $skipped = [];
         $nameMap = $agents->map(fn ($agent): string => $nameResolver($agent));
         $longestName = $nameMap->map(fn (string $name) => Str::length($name))->max() ?? 0;
 
@@ -559,9 +561,25 @@ class InstallCommand extends Command
             try {
                 $processor($agent);
                 $this->line($this->green('✓'));
+            } catch (McpConfigManagedExternallyException $e) {
+                $skipped[$name] = $e->getMessage();
+                $this->line($this->yellow('⊙ skipped (externally managed)'));
             } catch (Exception $e) {
                 $failed[$name] = $e->getMessage();
                 $this->line($this->red('✗'));
+            }
+        }
+
+        if ($skipped !== []) {
+            $this->newLine();
+            $this->line($this->yellow(sprintf('⊙ Skipped %s for %d agent%s (config is managed externally):',
+                $featureName,
+                count($skipped),
+                count($skipped) === 1 ? '' : 's'
+            )));
+
+            foreach ($skipped as $agentName => $reason) {
+                $this->line("  - {$agentName}: {$reason}");
             }
         }
 

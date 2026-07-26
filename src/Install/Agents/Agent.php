@@ -10,6 +10,7 @@ use Laravel\Boost\Install\Detection\DetectionStrategyFactory;
 use Laravel\Boost\Install\Enums\McpInstallationStrategy;
 use Laravel\Boost\Install\Enums\Platform;
 use Laravel\Boost\Install\Mcp\FileWriter;
+use Laravel\Boost\Install\Mcp\McpConfigManagedExternallyException;
 use Laravel\Boost\Install\Mcp\TomlFileWriter;
 use Laravel\Boost\Support\CommandNormalizer;
 
@@ -162,6 +163,8 @@ abstract class Agent
             return false;
         }
 
+        $this->ensureMcpConfigIsWritable($path);
+
         $writer = str_ends_with($path, '.toml')
             ? new TomlFileWriter($path, $this->defaultMcpConfig())
             : new FileWriter($path, $this->defaultMcpConfig());
@@ -248,6 +251,8 @@ abstract class Agent
             return false;
         }
 
+        $this->ensureMcpConfigIsWritable($path);
+
         $normalized = $this->normalizeCommand($command, $args);
 
         $writer = str_ends_with($path, '.toml')
@@ -258,6 +263,24 @@ abstract class Agent
             ->configKey($this->mcpConfigKey())
             ->addServerConfig($key, $this->mcpServerConfig($normalized['command'], $normalized['args'], $env))
             ->save();
+    }
+
+    /**
+     * Guard against writing an MCP config that is managed externally.
+     *
+     * A symlink pointing at an unwritable target (e.g. a read-only Nix/devenv
+     * store path) is declaratively managed outside Boost, so we skip it rather
+     * than fail the install.
+     *
+     * @throws McpConfigManagedExternallyException
+     */
+    protected function ensureMcpConfigIsWritable(string $path): void
+    {
+        if (is_link($path) && ! is_writable($path)) {
+            throw new McpConfigManagedExternallyException(
+                sprintf('%s is a symlink to a read-only location and is managed externally', $path)
+            );
+        }
     }
 
     /**
