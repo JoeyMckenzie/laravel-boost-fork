@@ -18,13 +18,12 @@ use function Orchestra\Sidekick\working_path;
 
 class GuidelineAssist
 {
-    /** @var array<string, string> */
-    protected array $enumPaths = [];
+    /** @var array<string, string>|null */
+    protected ?array $enumPaths = null;
 
     public function __construct(public ProjectManager $project, public GuidelineConfig $config, public ?Collection $skills = null)
     {
         $this->skills ??= collect();
-        $this->enumPaths = $this->discover();
     }
 
     /**
@@ -32,7 +31,7 @@ class GuidelineAssist
      */
     public function enums(): array
     {
-        return $this->enumPaths;
+        return $this->enumPaths ??= $this->discover();
     }
 
     /**
@@ -88,7 +87,7 @@ class GuidelineAssist
 
     public function enumContents(): string
     {
-        return collect($this->enumPaths)
+        return collect($this->enums())
             ->sortKeys()
             ->map(fn (string $path): string => is_file($path) ? (file_get_contents($path) ?: '') : '')
             ->filter()

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\File;
 use JMac\Testing\Double;
 use Laravel\Boost\Install\GuidelineAssist;
 use Laravel\Boost\Install\GuidelineConfig;
@@ -132,6 +133,38 @@ test('enumContents returns empty string when app directory does not exist', func
 
     expect($assist->enums())->toBe([])
         ->and($assist->enumContents())->toBe('');
+});
+
+test('enums are discovered on first use instead of on construction', function (): void {
+    $appPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.'boost-app-'.uniqid();
+    mkdir($appPath.DIRECTORY_SEPARATOR.'Enums', recursive: true);
+    mkdir($appPath.DIRECTORY_SEPARATOR.'Models', recursive: true);
+    file_put_contents($appPath.DIRECTORY_SEPARATOR.'Enums'.DIRECTORY_SEPARATOR.'Status.php', "<?php\n\nnamespace App\\Enums;\n\nenum Status: string\n{\n    case Active = 'active';\n}\n");
+    file_put_contents($appPath.DIRECTORY_SEPARATOR.'Models'.DIRECTORY_SEPARATOR.'User.php', "<?php\n\nnamespace App\\Models;\n\n// Mentions an enum but is a class.\nclass User {}\n");
+    app()->useAppPath($appPath);
+    (fn (): string => $this->namespace = 'App\\')->call(app());
+
+    $assist = new class($this->project, $this->config) extends GuidelineAssist
+    {
+        public int $scans = 0;
+
+        protected function discover(): array
+        {
+            $this->scans++;
+
+            return parent::discover();
+        }
+    };
+
+    expect($assist->scans)->toBe(0);
+
+    $statusPath = realpath($appPath.DIRECTORY_SEPARATOR.'Enums'.DIRECTORY_SEPARATOR.'Status.php');
+
+    expect($assist->enums())->toBe(['App\Enums\Status' => $statusPath])
+        ->and($assist->enumContents())->toBe(file_get_contents($statusPath))
+        ->and($assist->scans)->toBe(1);
+
+    File::deleteDirectory($appPath);
 });
 
 test('enumContents includes all discovered enum files in stable order', function (): void {
